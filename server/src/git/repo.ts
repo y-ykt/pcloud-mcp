@@ -23,7 +23,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { PCloudError, type PCloudClient } from "../pcloud/client.ts";
-import { decrypt } from "./crypto.ts";
+import { decryptAny } from "./crypto.ts";
 import { parseIndex } from "./idx.ts";
 import {
   parseCommit,
@@ -195,10 +195,13 @@ export class GitRepo {
     return this.#base.split("/").pop() ?? this.#base;
   }
 
-  /** Fetches and decrypts. undefined if not found. `maxBytes` overrides the fetch limit. */
+  /**
+   * Fetches and decrypts. undefined if not found. `maxBytes` overrides the fetch limit.
+   * A file may be in either storage format; a repository can hold both (see `crypto.ts`).
+   */
   async #readDecrypted(rel: string, maxBytes?: number): Promise<Buffer | undefined> {
     const data = await this.#fetcher.fetchFile(`${this.#base}/${rel}`, maxBytes);
-    return data === undefined ? undefined : decrypt(this.#key, data);
+    return data === undefined ? undefined : decryptAny(this.#key, data).plain;
   }
 
   // ------------------------------------------------------------ resolving a ref
@@ -397,7 +400,7 @@ export class GitRepo {
       throw new GitRepoError(`Pack not found: ${packName}`);
     }
     const t1 = Date.now();
-    const plain = decrypt(this.#key, data);
+    const plain = decryptAny(this.#key, data).plain;
     const t2 = Date.now();
     parsePackHeader(plain);
     this.#packCache.set(packName, plain);

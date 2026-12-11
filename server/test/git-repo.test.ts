@@ -9,7 +9,7 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -263,5 +263,43 @@ describe("pcloudGitFetcher - **every path is checked right before pCloud is aske
     const { calls, fetcher } = fetcherWithLog();
     assert.equal(await fetcher.fetchFile("/git-repository/x.git/HEAD"), undefined);
     assert.equal(calls.length, 1);
+  });
+});
+
+describe("files in the chunked storage format", () => {
+  it("reads a repository whose files are all in the chunked format", async () => {
+    const r = new FakeRepo();
+    r.format = "stream";
+    const blob = r.putObject("blob", Buffer.from("chunked\n"));
+    const c = r.commit(r.tree([["100644", "a.txt", blob]]), [], "one\n");
+    r.putText("HEAD", "ref: refs/heads/main\n");
+    r.putText("refs/heads/main", `${c}\n`);
+    const repo = r.repo();
+    assert.equal(await repo.resolveRef("HEAD"), c);
+    assert.equal((await readFile(repo, c, "a.txt")).toString("utf8"), "chunked\n");
+    assert.equal((await repo.log(c, 10)).length, 1);
+  });
+
+  it("reads a repository that holds both formats: old objects, refs rewritten by a later push", async () => {
+    // The state after the switch: objects are never sent again, so they keep the whole-file format,
+    // while HEAD and the refs are written again on the next push, in the chunked format
+    const { r, c2 } = sampleRepo();
+    r.format = "stream";
+    r.putText("HEAD", "ref: refs/heads/main\n");
+    r.putText("refs/heads/main", `${c2}\n`);
+    const repo = r.repo();
+    assert.equal(await repo.resolveRef("HEAD"), c2);
+    assert.equal((await readFile(repo, c2, "README.md")).toString("utf8"), "hello\n");
+  });
+
+  it("reads an object from a pack in the chunked format that spans several chunks", async () => {
+    const r = new FakeRepo();
+    r.format = "stream";
+    // Random bytes do not compress, so the pack is larger than two 64 KiB chunks
+    const big = randomBytes(150_000);
+    const [h] = r.putPack([{ type: "blob", body: big }]);
+    const dir = mkdtempSync(join(tmpdir(), "git-stream-pack-test-"));
+    const obj = await r.repo({ cacheDir: dir }).readObject(h!);
+    assert.deepEqual(obj.body, big);
   });
 });

@@ -5,6 +5,8 @@
  *
  * Objects are built in the real format (zlib, named by their SHA-1),
  * encrypted with AES-256-GCM and stored in a Map. **No real repository and no pCloud access is used.**
+ * A file is encrypted in the whole-file format unless the repository's `format` says otherwise
+ * (see `src/git/crypto.ts` for the two formats).
  * Shared by `git-repo.test.ts` and `git-tools.test.ts`.
  */
 import { createCipheriv, createHash, randomBytes } from "node:crypto";
@@ -24,22 +26,51 @@ export function encrypt(plaintext: Buffer): Buffer {
   return Buffer.concat([nonce, body, cipher.getAuthTag()]);
 }
 
+const CHUNK = 64 * 1024;
+
+/** Encrypts in the chunked format ("GPCS" v1). Every chunk but the last holds exactly 64 KiB. */
+export function encryptStream(plaintext: Buffer): Buffer {
+  const header = Buffer.concat([Buffer.from("GPCS"), Buffer.from([0x01, 16, 0x00, 0x00]), randomBytes(8)]);
+  const parts: Buffer[] = [header];
+  for (let index = 0, offset = 0; ; index++, offset += CHUNK) {
+    const last = plaintext.length - offset <= CHUNK;
+    const nonce = Buffer.alloc(12);
+    header.copy(nonce, 0, 8, 16);
+    nonce.writeUInt32BE(index, 8);
+    const cipher = createCipheriv("aes-256-gcm", KEY, nonce);
+    cipher.setAAD(Buffer.concat([header, Buffer.from([last ? 1 : 0])]));
+    const plain = plaintext.subarray(offset, last ? plaintext.length : offset + CHUNK);
+    parts.push(cipher.update(plain), cipher.final(), cipher.getAuthTag());
+    if (last) return Buffer.concat(parts);
+  }
+}
+
 /** A repository under construction. Adding an object returns its real hash. */
 export class FakeRepo {
   files = new Map<string, Buffer>();
+
+  /**
+   * The format the next files are encrypted in. It can be changed between additions, to build a
+   * repository that holds both formats, as a real one does after the switch.
+   */
+  format: "legacy" | "stream" = "legacy";
+
+  #encrypt(plaintext: Buffer): Buffer {
+    return this.format === "stream" ? encryptStream(plaintext) : encrypt(plaintext);
+  }
 
   putObject(type: string, body: Buffer): string {
     const full = Buffer.concat([Buffer.from(`${type} ${body.length}\0`, "latin1"), body]);
     const hash = createHash("sha1").update(full).digest("hex");
     this.files.set(
       `${BASE}/objects/${hash.slice(0, 2)}/${hash.slice(2)}`,
-      encrypt(deflateSync(full)),
+      this.#encrypt(deflateSync(full)),
     );
     return hash;
   }
 
   putText(rel: string, text: string): void {
-    this.files.set(`${BASE}/${rel}`, encrypt(Buffer.from(text, "utf8")));
+    this.files.set(`${BASE}/${rel}`, this.#encrypt(Buffer.from(text, "utf8")));
   }
 
   tree(entries: Array<[mode: string, name: string, hash: string]>): string {
@@ -110,8 +141,8 @@ export class FakeRepo {
   /** Stores a hand-built pack and its index entries as they are (for tests with deltas). */
   putPackRaw(pack: Buffer, entries: Array<{ hash: string; offset: number }>): void {
     const name = `pack-${String(FakeRepo.packSeq++).padStart(40, "0")}`;
-    this.files.set(`${BASE}/objects/pack/${name}.pack`, encrypt(pack));
-    this.files.set(`${BASE}/objects/pack/${name}.idx`, encrypt(buildIdx(entries)));
+    this.files.set(`${BASE}/objects/pack/${name}.pack`, this.#encrypt(pack));
+    this.files.set(`${BASE}/objects/pack/${name}.idx`, this.#encrypt(buildIdx(entries)));
   }
 
   static packSeq = 0;

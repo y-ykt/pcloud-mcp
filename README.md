@@ -67,7 +67,15 @@ While they are off, the tools are not listed, nothing is read for them, and noth
 
 **This repository reads such repositories; it contains nothing that writes them.**
 The tools are useful only if you already keep repositories in the form they expect:
-every file of the bare repository **encrypted with AES-256-GCM** as a 12-byte nonce, the ciphertext, then a 16-byte authentication tag.
+every file of the bare repository **encrypted with AES-256-GCM**, in one of two formats, both with the same key.
+
+| Format | Layout |
+|---|---|
+| Whole-file | A 12-byte nonce, the ciphertext, then a 16-byte authentication tag |
+| Chunked (`GPCS` version 1) | A 16-byte header (`GPCS`, version `0x01`, `16`, two zero bytes, an 8-byte random prefix), then the plaintext sealed in 64 KiB chunks, each followed by its 16-byte tag. Chunk *i* uses the nonce *prefix* ‖ *i* (4 bytes, big-endian) and the additional data *header* ‖ `0x01` for the last chunk, `0x00` otherwise |
+
+**A repository may hold files of both formats**, and each file is told apart on its own:
+a file that does not begin with a chunked header, or whose first chunk does not open, is read in the whole-file format.
 `read_file` cannot read such files; only the git tools decrypt them.
 
 To turn the git tools on:
@@ -178,7 +186,7 @@ Pulumi sets these. `server/src/config.ts` reads them at startup and **fails at o
 | `GIT_SECRET_ARN` | ARN of the git key in Secrets Manager |
 | `TOKEN_SET_AT` | When the token was last registered. `bin/set-pcloud-token` updates it. The server does not read it; changing it makes Lambda start a new execution environment |
 | `GIT_KEY_SET_AT` | The same for the git key. `bin/set-git-encrypt-key` updates it |
-| `GIT_PACK_MAX_BYTES` | Largest git pack fetched (128 MiB). A pack must be fetched whole because of the authentication tag |
+| `GIT_PACK_MAX_BYTES` | Largest git pack fetched (128 MiB). A pack is fetched and decrypted whole |
 | `LOG_LEVEL` | `debug` / `info` / `warn` / `error`. Default `info` |
 | `AWS_REGION` | Set by Lambda itself, not by Pulumi. The region of Secrets Manager |
 | `LOG_RESPONSE_BODY` | **For investigation only.** When true, returned content is written to the log. Default false |
@@ -243,7 +251,7 @@ Use `bin/set-git-encrypt-key`. **Do not run `put-secret-value` by hand.**
 The key is read from the file named by `gitKeyFile`.
 
 Before registering, the script **downloads the `HEAD` of the repository named by `gitVerifyRepo` and checks that the key decrypts it**
-(the AES-256-GCM authentication tag must verify). After registering, it reads the value back and compares.
+(the AES-256-GCM authentication tag must verify; the `HEAD` may be in either format). After registering, it reads the value back and compares.
 The key is never shown on the screen, in the shell history or in command arguments.
 As with the token, the script also replaces the Lambda environment.
 

@@ -15,7 +15,8 @@
 # Always verify before registering.
 #   - It is 64 hex characters (= 32 bytes, AES-256)
 #   - It decrypts a real file (fetches a HEAD from pCloud and checks that the
-#     AES-256-GCM authentication tag verifies; the decrypted content is not shown)
+#     AES-256-GCM authentication tag verifies; the decrypted content is not shown).
+#     The HEAD may be in either storage format; the server's own decryption code decides which
 
 set -euo pipefail
 umask 077
@@ -112,32 +113,31 @@ PY
 
 curl -s "$(cat "${TMP}/url")" -o "${TMP}/cipher.bin"
 
-# nonce(12) + ciphertext + authentication tag(16). If the tag verifies, the key is correct. The content is not shown
-node - "$TMP" <<'JS'
-const fs = require("node:fs");
-const crypto = require("node:crypto");
-const path = require("node:path");
-const dir = process.argv[2];
+# If the authentication tags verify, the key is correct. The content is not shown.
+# A file is stored in one of two formats (whole-file, or chunked "GPCS"), and a HEAD rewritten by a
+# later push is in the newer one. The server's decryption code is used as it is, so that the two
+# cannot disagree about the formats
+node --input-type=module - "$TMP" "${HERE}/../server/src/git/crypto.ts" <<'JS'
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+const [dir, cryptoModule] = process.argv.slice(2);
+const { decryptAny } = await import(pathToFileURL(cryptoModule).href);
 const key = Buffer.from(fs.readFileSync(path.join(dir, "key"), "utf8"), "hex");
 const data = fs.readFileSync(path.join(dir, "cipher.bin"));
-if (data.length < 12 + 16 + 1) {
-  console.error(`the fetched file is too short (${data.length} bytes)`);
-  process.exit(1);
-}
-const d = crypto.createDecipheriv("aes-256-gcm", key, data.subarray(0, 12));
-d.setAuthTag(data.subarray(data.length - 16));
-let plain;
+let opened;
 try {
-  plain = Buffer.concat([d.update(data.subarray(12, data.length - 16)), d.final()]);
+  opened = decryptAny(key, data);
 } catch {
-  console.error("decryption failed. The key is wrong, or the file format is not the expected one");
+  console.error("decryption failed in both storage formats. The key is wrong, or the file is not an encrypted HEAD");
   process.exit(1);
 }
-if (!plain.toString("utf8").startsWith("ref: ")) {
+if (!opened.plain.toString("utf8").startsWith("ref: ")) {
   console.error("decryption succeeded, but the content is not in HEAD format (starting with ref: )");
   process.exit(1);
 }
-console.log("    Decryption: succeeded (the authentication tag verified and the HEAD format was confirmed)");
+const format = opened.format === "stream" ? "chunked (GPCS)" : "whole-file";
+console.log(`    Decryption: succeeded (${format} format; the authentication tag verified and the HEAD format was confirmed)`);
 JS
 
 # ---------------------------------------------------------------- 3. Register
