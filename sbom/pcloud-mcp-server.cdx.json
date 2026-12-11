@@ -2,10 +2,10 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:66f1a187-fe1f-4431-8dc1-26d46bce4001",
+  "serialNumber": "urn:uuid:c73c4e0b-3ba6-471c-8692-6cfa722bc421",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-11-11T04:33:38+00:00",
+    "timestamp": "2026-12-11T10:17:29+00:00",
     "tools": {
       "components": [
         {
@@ -20,7 +20,7 @@
       ]
     },
     "component": {
-      "bom-ref": "8c88bcba-2c8d-4ae6-b1ed-5519f0647bd5",
+      "bom-ref": "f4aee223-b960-45ec-b885-e534d35fdf1d",
       "type": "application",
       "name": "server/package-lock.json",
       "properties": [
@@ -33,7 +33,7 @@
   },
   "components": [
     {
-      "bom-ref": "3b0bd350-bb45-4973-9c1b-6fe51a921bd8",
+      "bom-ref": "5b5de5ff-6d76-41bc-ae22-88507b22aaf6",
       "type": "application",
       "name": "package-lock.json",
       "properties": [
@@ -1317,7 +1317,7 @@
   ],
   "dependencies": [
     {
-      "ref": "3b0bd350-bb45-4973-9c1b-6fe51a921bd8",
+      "ref": "5b5de5ff-6d76-41bc-ae22-88507b22aaf6",
       "dependsOn": [
         "pkg:npm/%40types/node@26.6.6",
         "pkg:npm/fflate@0.8.3",
@@ -1329,9 +1329,9 @@
       ]
     },
     {
-      "ref": "8c88bcba-2c8d-4ae6-b1ed-5519f0647bd5",
+      "ref": "f4aee223-b960-45ec-b885-e534d35fdf1d",
       "dependsOn": [
-        "3b0bd350-bb45-4973-9c1b-6fe51a921bd8"
+        "5b5de5ff-6d76-41bc-ae22-88507b22aaf6"
       ]
     },
     {
